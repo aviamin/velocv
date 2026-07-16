@@ -31,6 +31,10 @@ is included that can't be defended from first principles.
 - **Phase 2 — Web demo:** Gradio app on Hugging Face Spaces wrapping the same
   pipeline function. Usable from a phone browser (record clip → upload from
   camera roll → get annotated result). Shareable link for resume/README.
+  Free tier is CPU-only: clips capped (~300 frames), small SAM2 variant by
+  default, estimated-intrinsics calibration tier (see Error handling), and
+  pre-calibrated sample clips provided so visitors get full-accuracy results
+  without doing any calibration.
 - **Phase 3 (stretch, documented only):** On-device mobile app (Google Play
   first; iOS possible later — MIT license keeps App Store publishing
   compatible with the repo being open source). Requires swapping SAM2 for a
@@ -139,6 +143,30 @@ attempts the ballistic fit and accepts it only if residuals pass the
 threshold; otherwise general mode is used and the report says which mode
 produced each number.
 
+**Flight-segment detection:** real clips contain pre-release, flight, and
+bounce/catch phases. Auto mode runs a sliding-window consistency search for
+the longest contiguous frame span consistent with a single ballistic fit
+(RANSAC-style); bounces terminate segments, and multiple flight segments in
+one clip are fit independently.
+
+**Gravity direction:** level camera is the default assumption, but when
+enough frames exist the gravity direction is fit as a unit vector (2 extra
+parameters — an 8-parameter fit against hundreds of equations remains
+heavily over-determined), removing the tilt sensitivity.
+
+**Frame timing (critical):** phone slow-motion exports are retimed (a
+240 fps recording is stored as a 30 fps-playback file), so container fps
+must never be trusted for dt. The user supplies the true capture fps; the
+fitted-g check doubles as an automatic fps validator, since an fps error of
+factor k scales fitted g by k² (assuming 30 when the truth is 240 yields
+g ≈ 628 m/s²). When fitted g is absurd, the tool reports the implied
+correct fps instead of silently producing wrong speeds.
+
+**Geometry guidance:** side-on or diagonal arcs constrain the fit best; a
+throw exactly along the camera axis is the least-informative geometry and
+is flagged in the report when detected (near-stationary centroid with
+large size change).
+
 **General mode (fallback, honest-but-noisier).** Per-frame back-projection
 using the pose-stable dimension. The size signal d(t) is Savitzky-Golay
 smoothed *before* depth conversion (also handles non-rigid bobbing, e.g. a
@@ -162,8 +190,12 @@ output real-world units.
 - **Object too small:** warning with the σ_d/d error-budget math printed.
 - **Ballistic fit mismatch:** residual threshold → automatic fallback to
   general mode, stated in the report.
-- **Missing calibration:** refuse real-world units; offer pixel-only mode.
-  Never silently guess.
+- **Missing calibration:** three explicit tiers, each labeled in every
+  output: (1) checkerboard-calibrated — full accuracy; (2) estimated
+  intrinsics (EXIF focal or typical phone field-of-view) — real-world units
+  with a stated accuracy downgrade, the default for web-demo users who have
+  no checkerboard; (3) no information — pixel-only mode. Never silently
+  guess without labeling the tier.
 - **Moving camera detected:** warn and refuse real-world units.
 
 ## Validation (all numbers real, none hand-authored)
@@ -207,7 +239,13 @@ blended figure.
 
 - Rolling shutter on phone sensors (mitigated, not eliminated, by high-fps
   capture).
-- Level-camera assumption for the gravity-axis alignment in flight mode.
+- SAM2 on CPU runs at roughly 0.5–1 s/frame: a 480-frame slo-mo clip takes
+  minutes offline. Acceptable for Phase 1; Phase 2 manages it with clip caps
+  and the small model variant.
+- Articulated objects (humans) have noisier mask centroids than rigid ones;
+  per-run accuracy is reported, not assumed uniform across object types.
+- Level-camera is the default gravity-axis assumption in flight mode
+  (relaxed automatically by the gravity-direction fit when frames allow).
 - Same zoom/lens setting required between calibration and capture.
 - Aerodynamic flight (drag/lift) deviates from the ballistic model; detected
   via residuals and reported, not corrected.
