@@ -80,10 +80,18 @@ Two one-time steps, each explainable in a sentence:
    sensor differently in video vs. photo mode, so EXIF focal lengths from
    stills are systematically wrong for video; EXIF is a rough fallback only.
    Output: fx, fy, cx, cy, lens-distortion coefficients → `camera.yaml`.
-2. **Object size — reference photo.** Object photographed next to a credit
-   card (85.60 × 53.98 mm, ISO-standardized) or coin in the same plane;
-   pixels-per-mm from the card gives the object's real dimension. Manual
-   entry accepted as an alternative.
+2. **Object size — scale-appropriate source.** The reference must be within
+   roughly the same size scale as the object, or its own pixel-measurement
+   error dominates (a quarter in a photo wide enough to show a whole car is
+   ~8 px across — ±1 px becomes ~12% error on everything downstream):
+   - **Hand-sized objects (balls, darts):** reference photo next to a credit
+     card (85.60 × 53.98 mm, ISO-standardized) or coin (US quarter
+     24.26 mm), same plane; pixels-per-mm from the reference gives the
+     object's real dimension.
+   - **Large objects (cars, humans):** manual entry from published
+     manufacturer specs (car height is spec'd to the mm) or a direct tape
+     measurement. A meter stick or person of known height next to the
+     object works as a scaled-up reference photo when neither is available.
 
 **Pose-stable dimension:** depth-from-size requires a dimension that does not
 change as the object rotates. Sphere → diameter (measured by least-squares
