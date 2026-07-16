@@ -46,7 +46,13 @@ video.mp4                    checkerboard video  → camera.yaml (fx fy cx cy + 
                              reference photo     → object size (mm) via credit-card/coin scale
       │
       ▼
- 1. selector    draw a box around the object on any frame (OpenCV UI / web UI)
+ 1. selector    draw a box around the object on any frame (OpenCV UI / web UI);
+                a YOLO classification pass on the box identifies the category
+                (person/car/ball/…) → auto-picks the pose-stable dimension and
+                pre-fills a category-average size, which the user confirms or
+                replaces with an exact value (accuracy impact of using the
+                average is displayed). Fine-grained model lookup (e.g. exact
+                car model → published height) is a documented stretch goal.
  2. tracker     SAM2 video predictor: box prompt → per-frame segmentation mask
                 (propagates forward and backward from the prompted frame)
  3. measure     mask → sub-pixel centroid + pose-stable-dimension size
@@ -188,8 +194,9 @@ blended figure.
 
 ## Stack
 
-- Python 3.11+, PyTorch + SAM2 (Apache-2.0), OpenCV, NumPy/SciPy, Matplotlib
-  for report plots.
+- Python 3.11+, PyTorch + SAM2 (Apache-2.0), Ultralytics YOLO (category
+  classification of the selected box), OpenCV, NumPy/SciPy, Matplotlib for
+  report plots.
 - No local GPU: SAM2 runs offline on CPU (no real-time deadline in Phase 1);
   anything heavier (e.g. future fine-tuning) uses Kaggle GPU kernels.
 - Phase 2: Gradio + Hugging Face Spaces (free tier).
