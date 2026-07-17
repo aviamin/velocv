@@ -85,3 +85,45 @@ def test_gravity_direction_fit_handles_tilted_camera():
     cos_err = np.dot(fit.g_vec / np.linalg.norm(fit.g_vec), g_vec / G)
     assert cos_err > np.cos(np.radians(2.0))
     assert fit.launch_speed == pytest.approx(np.linalg.norm([2.0, -4.0, 0.4]), rel=0.05)
+
+
+from velocv.core.ballistic import find_flight_segments
+
+
+def _project_flight(cam, p0, v0, fps, n, t_start=0.0):
+    t = t_start + np.arange(n) / fps
+    tt = (t - t[0])[:, None]
+    pos = p0 + v0 * tt + 0.5 * np.array([0.0, G, 0.0]) * tt ** 2
+    return t, cam.project(pos)
+
+
+def test_segments_found_between_hold_and_bounce():
+    cam, fps = make_cam(), 120.0
+    rng = np.random.default_rng(5)
+    # phase 1: held still for 40 frames (static point is NOT ballistic-consistent)
+    t_hold = np.arange(40) / fps
+    uv_hold = np.tile([[700.0, 400.0]], (40, 1))
+    # phase 2: flight for 80 frames
+    t_fly, uv_fly = _project_flight(cam, np.array([-1.0, 0.5, 4.0]),
+                                    np.array([3.0, -3.5, 0.5]), fps, 80,
+                                    t_start=t_hold[-1] + 1 / fps)
+    # phase 3: post-bounce arc, velocity discontinuity, 60 frames
+    t_b, uv_b = _project_flight(cam, np.array([0.9, 1.2, 4.3]),
+                                np.array([2.0, -5.0, 0.4]), fps, 60,
+                                t_start=t_fly[-1] + 1 / fps)
+    times = np.concatenate([t_hold, t_fly, t_b])
+    uv = np.concatenate([uv_hold, uv_fly, uv_b]) + rng.normal(0, 0.3, (180, 2))
+
+    segs = find_flight_segments(times, uv, cam)
+    assert len(segs) == 2
+    (s1, e1), (s2, e2) = segs
+    assert abs(s1 - 40) <= 8 and abs(e1 - 120) <= 8
+    assert abs(s2 - 120) <= 8 and abs(e2 - 180) <= 8
+
+
+def test_no_segments_in_pure_noise():
+    cam = make_cam()
+    rng = np.random.default_rng(6)
+    times = np.arange(60) / 30.0
+    uv = rng.uniform(100, 1800, (60, 2))
+    assert find_flight_segments(times, uv, cam) == []

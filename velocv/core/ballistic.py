@@ -123,3 +123,78 @@ def fit_flight(times: np.ndarray, uv: np.ndarray, camera: CameraModel,
 def implied_fps(fitted_g: float, assumed_fps: float) -> float:
     """If fitted g is absurd, the capture fps was wrong by sqrt(G/fitted_g)."""
     return float(assumed_fps * np.sqrt(G / fitted_g))
+
+
+MAX_PLAUSIBLE_SPEED_MPS = 150.0   # generous ceiling for vehicles/sports projectiles
+MAX_PLAUSIBLE_DEPTH_M = 200.0     # generous ceiling for in-frame scene depth
+
+
+def find_flight_segments(times: np.ndarray, uv: np.ndarray, camera: CameraModel,
+                         min_len: int = 12, window: int = 15, stride: int = 5,
+                         resid_thresh_px: float = 2.0) -> list[tuple[int, int]]:
+    """Find index ranges consistent with a single ballistic arc.
+
+    RANSAC-flavored sliding window: each window is fit centroid-only with g
+    fixed, and its pass/fail verdict is attributed only to its *center*
+    third (width = stride, the default window=3*stride) rather than its
+    whole span. Attributing the verdict to the full window instead of just
+    its core is what naive sliding-window marking gets wrong here: with
+    window and stride both dividing evenly into a real discontinuity's
+    position, a window ending exactly at the boundary and another starting
+    exactly at it can each independently pass (neither one spans the
+    discontinuity), leaving *zero* gap between two OR-marked "consistent"
+    stretches even though every window that actually straddles the
+    discontinuity fails outright. Center-third attribution avoids this: any
+    window whose span crosses the discontinuity has that discontinuity
+    within one stride of its center, so its (failing) verdict lands on
+    frames near the true boundary regardless of grid alignment, while
+    windows safely inside a single phase still get their core marked from
+    their own (passing) verdict. Maximal consistent runs of >= min_len are
+    returned as (start, end) half-open ranges.
+
+    A near-static 2D track (e.g. a held/still phase) is a separate
+    degenerate case for a centroid-only fit: without size observations to
+    anchor scale, the optimizer can "explain" zero apparent motion by moving
+    the point along the camera's viewing ray in depth (where reprojection
+    barely changes) fast enough to counteract the fixed gravity term, at
+    absurd, physically implausible speed/depth. Such fits reproject with
+    tiny residual despite not being real ballistic motion, so passing
+    windows are additionally sanity-checked against loose physical bounds
+    before being trusted -- this is what keeps a held/static phase from
+    being folded into a neighboring real flight segment.
+    """
+    n = len(times)
+    if n < window:
+        return []
+    consistent = np.zeros(n, dtype=bool)
+    covered = np.zeros(n, dtype=bool)
+    core_half = max(0, (window - stride) // 2)
+    for s in range(0, n - window + 1, stride):
+        e = s + window
+        try:
+            fit = fit_flight(times[s:e], uv[s:e], camera)
+            ok = fit.residual_rms_px < resid_thresh_px
+            if ok:
+                depth = fit.positions(times[s:e] - times[s])[:, 2]
+                if fit.launch_speed > MAX_PLAUSIBLE_SPEED_MPS:
+                    ok = False
+                elif depth.min() <= 0 or depth.max() > MAX_PLAUSIBLE_DEPTH_M:
+                    ok = False
+        except Exception:
+            ok = False
+        cs = s + core_half
+        ce = min(e, cs + max(1, stride))
+        covered[cs:ce] = True
+        consistent[cs:ce] = ok
+
+    segments: list[tuple[int, int]] = []
+    start = None
+    for i in range(n + 1):
+        on = i < n and consistent[i] and covered[i]
+        if on and start is None:
+            start = i
+        elif not on and start is not None:
+            if i - start >= min_len:
+                segments.append((start, i))
+            start = None
+    return segments
