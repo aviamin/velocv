@@ -69,6 +69,12 @@ between the checkerboard video and the real capture — as long as neither
 recording ever zooms or switches lenses, they're guaranteed to be using the
 same physical camera.
 
+Also keep the **same resolution and video-quality setting** (e.g. 1080p at
+30fps, whatever you pick) for both recordings. Some phones apply a
+different sensor crop at different resolutions even at "1x" zoom, which
+would silently reintroduce the same mismatch this section is trying to
+avoid.
+
 ## 4. Set the phone to normal video mode — not slow-motion
 
 This is one of the most important — and least obvious — instructions in this
@@ -230,10 +236,17 @@ every time.
 
 **How much does skipping the checkerboard (the "estimated" tier) actually
 cost in accuracy?**
-Less than it might seem for near-centered objects, because the pinhole math
-this tool uses cancels out most of the effect of a wrong focal-length guess
-whenever the object's real size is known (verified empirically during
-development). What "estimated" tier mainly loses is lens-distortion
-correction and the exact optical center — both matter more the closer the
-object gets to the edges of the frame. Keeping the object roughly centered
-reduces this gap; the checkerboard removes it entirely.
+It's asymmetric across axes, confirmed by direct derivation against the
+actual code: **lateral position (left-right, up-down in frame) is exactly
+unaffected** by a wrong focal-length guess, whenever the object's real size
+is known — the error cancels out algebraically. **Depth (distance toward/
+away from the camera) is not protected the same way** — it scales in direct
+proportion to how wrong the focal-length guess is (a 2x focal-length error
+produces a 2x depth error). Since gravity acts along the vertical axis, a
+mostly-vertical throw or drop is barely affected by estimated-tier error at
+all; motion with a real toward/away-from-camera component takes the full
+brunt of it, compounding with that axis's already-weaker general accuracy
+(see the design spec's error budget). Separately, "estimated" tier also
+assumes zero lens distortion and an exactly-centered optical axis, both of
+which matter more the closer the object gets to the frame's edges. The
+checkerboard removes all of these at once.
