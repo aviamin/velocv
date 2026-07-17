@@ -5,14 +5,26 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+# Margin (px) dilated onto the object mask before it is inverted into a
+# background-candidate mask. Lossy video codecs (and real motion blur) leave
+# ringing/smear right at the object's edge; those pixels move WITH the
+# foreground object, not the background, so a bare `~mask` lets them leak in
+# as false "background" corners and reports camera motion that isn't there.
+_MASK_MARGIN_PX = 15
+
 
 def camera_moving(frames, masks, thresh_px: float = 2.0,
                   sample_stride: int = 5) -> bool:
+    kernel = np.ones((2 * _MASK_MARGIN_PX + 1, 2 * _MASK_MARGIN_PX + 1), np.uint8)
     displacements = []
     for i in range(0, len(frames) - sample_stride, sample_stride):
         g0 = cv2.cvtColor(frames[i], cv2.COLOR_BGR2GRAY)
         g1 = cv2.cvtColor(frames[i + sample_stride], cv2.COLOR_BGR2GRAY)
-        bg = (~masks[i]).astype(np.uint8) if i < len(masks) else None
+        if i < len(masks):
+            dilated = cv2.dilate(masks[i].astype(np.uint8), kernel)
+            bg = (~dilated.astype(bool)).astype(np.uint8)
+        else:
+            bg = None
         pts = cv2.goodFeaturesToTrack(g0, maxCorners=100, qualityLevel=0.01,
                                       minDistance=10, mask=bg)
         if pts is None or len(pts) < 8:
