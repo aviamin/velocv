@@ -8,5 +8,19 @@ results/
 models/
 .cache/
 *.mp4
+*.mov
+*.MOV
+*.avi
+*.mkv
 !tests/data/*.mp4
 .pytest_cache/
+
+# Raw personal photo/video captures (calibration footage, reference photos,
+# motion clips) must never be committed -- may contain identifiable people.
+# Only generated deliverables (patterns, camera.yaml, plots) live outside
+# this folder and stay trackable.
+calibration/raw/
+samples/*.jpg
+samples/*.jpeg
+samples/*.heic
+samples/*.HEIC
