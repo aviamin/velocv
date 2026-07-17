@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+results/
+*.pt
+*.pth
+models/
+.cache/
+*.mp4
+!tests/data/*.mp4
+.pytest_cache/
