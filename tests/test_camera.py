@@ -44,3 +44,10 @@ def test_yaml_roundtrip(tmp_path):
     assert cam2.fx == cam.fx and cam2.tier == cam.tier
     assert np.allclose(cam2.dist, cam.dist)
     assert (cam2.width, cam2.height) == (1920, 1080)
+
+
+def test_equality_does_not_crash_on_array_field():
+    a, b = make_cam(), make_cam()
+    assert a == b
+    c = CameraModel(fx=999.0, fy=1500.0, cx=960.0, cy=540.0, width=1920, height=1080)
+    assert a != c

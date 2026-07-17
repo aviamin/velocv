@@ -26,7 +26,7 @@ class CameraModel:
     cy: float
     width: int
     height: int
-    dist: np.ndarray = field(default_factory=lambda: np.zeros(5))
+    dist: np.ndarray = field(default_factory=lambda: np.zeros(5), compare=False)
     tier: str = TIER_CALIBRATED
 
     @classmethod
