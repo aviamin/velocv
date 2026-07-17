@@ -158,9 +158,13 @@ heavily over-determined), removing the tilt sensitivity.
 240 fps recording is stored as a 30 fps-playback file), so container fps
 must never be trusted for dt. The user supplies the true capture fps; the
 fitted-g check doubles as an automatic fps validator, since an fps error of
-factor k scales fitted g by k² (assuming 30 when the truth is 240 yields
-g ≈ 628 m/s²). When fitted g is absurd, the tool reports the implied
-correct fps instead of silently producing wrong speeds.
+factor k (true/assumed) scales fitted g by 1/k² (assuming 30 when the truth
+is 240 yields g ≈ 0.15 m/s²; assuming 240 when the truth is 30 yields
+g ≈ 628 m/s² — absurd either way). When fitted g is absurd, the tool
+reports the implied correct fps (assumed × √(9.81/fitted g)) instead of
+silently producing wrong speeds. Caveat: this guard needs size
+observations — centroid-only fits rescale silently under a wrong fps, so
+size-free runs always carry a "speeds scale linearly with fps" warning.
 
 **Geometry guidance:** side-on or diagonal arcs constrain the fit best; a
 throw exactly along the camera axis is the least-informative geometry and
