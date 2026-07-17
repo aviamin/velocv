@@ -76,15 +76,38 @@ def test_render_shows_placeholder_for_frames_without_kinematics(tmp_path):
         ok, frame = cap_out.read()
         if not ok:
             break
-        if idx in (2, 8):
+        if idx in (0, 2, 8):
             frames[idx] = frame
         idx += 1
     cap_out.release()
 
-    assert 2 in frames and 8 in frames
+    assert 0 in frames and 2 in frames and 8 in frames
     # Frame 2 (outside kinematics coverage, draws "--" placeholders) must
     # differ from frame 8 (inside coverage, draws real numbers) in the
     # top-left info-panel region where the text is rendered.
+    panel_0 = frames[0][:80, :300]
     panel_2 = frames[2][:80, :300]
     panel_8 = frames[8][:80, :300]
     assert not np.array_equal(panel_2, panel_8)
+
+    # Frames 0 and 2 are BOTH outside kinematics coverage, so both must draw
+    # the same constant "--" placeholder text. If a regression substituted a
+    # wrong-but-real per-frame value (e.g. indexing kinematics.speed by frame
+    # index instead of the correctly-guarded by_frame lookup), frame 0 and
+    # frame 2 would render different numbers and diverge here -- merely
+    # differing from frame 8 would NOT catch that, since a wrong real number
+    # is still "different" from frame 8's real number.
+    #
+    # We can't require byte-exact equality: the output goes through a lossy
+    # mp4v encode/decode round trip, which introduces a few levels of
+    # quantization noise even for genuinely identical overlay content
+    # (measured here: max abs diff ~7, mean ~0.16 for two real placeholder
+    # frames). A real content mismatch (placeholder vs. a rendered number,
+    # as with frame 2 vs. frame 8 above) differs far more (max ~218, mean
+    # ~28). A mean-abs-diff threshold well between those two regimes still
+    # catches a regression while tolerating codec noise.
+    mean_abs_diff = np.abs(panel_0.astype(int) - panel_2.astype(int)).mean()
+    assert mean_abs_diff < 5.0, (
+        f"frame 0 and frame 2 info panels should be near-identical "
+        f"placeholders (only codec noise), got mean abs diff {mean_abs_diff}"
+    )
