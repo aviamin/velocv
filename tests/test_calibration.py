@@ -33,3 +33,10 @@ def test_calibrate_recovers_known_intrinsics():
     assert cam.fx == pytest.approx(1200.0, rel=0.01)
     assert cam.fy == pytest.approx(1200.0, rel=0.01)
     assert cam.tier == "calibrated"
+
+
+def test_calibrate_raises_value_error_on_malformed_input():
+    bad_obj_pts = [np.zeros((6, 3), np.float32)]   # too few points, wrong shape
+    bad_img_pts = [np.zeros((3, 1, 2), np.float32)]  # mismatched count
+    with pytest.raises(ValueError):
+        calibrate_from_corner_sets(bad_obj_pts, bad_img_pts, (640, 480))

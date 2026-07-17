@@ -18,10 +18,11 @@ QUARTER_DIAMETER_M = 0.02426     # US quarter
 
 
 def calibrate_from_corner_sets(obj_points, img_points, image_size) -> CameraModel:
-    ret, K, dist, _, _ = cv2.calibrateCamera(
-        obj_points, img_points, tuple(image_size), None, None)
-    if not ret:
-        raise ValueError("cv2.calibrateCamera failed")
+    try:
+        ret, K, dist, _, _ = cv2.calibrateCamera(
+            obj_points, img_points, tuple(image_size), None, None)
+    except cv2.error as e:
+        raise ValueError(f"cv2.calibrateCamera failed: {e}") from e
     return CameraModel(fx=float(K[0, 0]), fy=float(K[1, 1]),
                        cx=float(K[0, 2]), cy=float(K[1, 2]),
                        width=int(image_size[0]), height=int(image_size[1]),
