@@ -1,9 +1,23 @@
+import cv2
 import numpy as np
 import pytest
+import velocv.tracking.classify as classify_mod
 import velocv.ui.cli as cli
 from velocv.core.camera import CameraModel
 from velocv.tracking.base import FakeTracker
+from velocv.tracking.classify import ObjectCategory
 from velocv.validate.synthetic import ballistic_trajectory, render_ball_clip
+
+
+def _make_plain_clip(path, n_frames=2, size=(64, 64)):
+    """A tiny throwaway clip, just enough for cv2 to read a frame from."""
+    w, h = size
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(str(path), fourcc, 30.0, (w, h))
+    frame = np.full((h, w, 3), 40, np.uint8)
+    for _ in range(n_frames):
+        writer.write(frame)
+    writer.release()
 
 
 def test_run_subcommand_end_to_end(tmp_path, monkeypatch):
@@ -32,3 +46,67 @@ def test_size_ref_subcommand(capsys):
                    "--reference", "card"])
     assert rc == 0
     assert "0.06" in capsys.readouterr().out
+
+
+def test_run_without_box_or_select_errors(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(["run", "--video", "unused.mp4", "--fps", "30"])
+    assert exc_info.value.code == 2
+    assert "--box or --select" in capsys.readouterr().err
+
+
+def test_run_unknown_category_no_size_errors(tmp_path, monkeypatch, capsys):
+    clip = tmp_path / "clip.mp4"
+    _make_plain_clip(clip)
+
+    called = {}
+
+    def fake_classify_box(frame, box, predict_fn=None):
+        called["yes"] = True
+        return ObjectCategory(name="unknown", dim_type="height",
+                              default_size_m=None, confidence=0.0)
+
+    monkeypatch.setattr(classify_mod, "classify_box", fake_classify_box)
+
+    def fail_run_pipeline(*a, **k):
+        raise AssertionError("run_pipeline must not be called")
+
+    monkeypatch.setattr(cli, "run_pipeline", fail_run_pipeline)
+
+    rc = cli.main(["run", "--video", str(clip), "--box", "0,0,10,10",
+                   "--fps", "30"])
+    assert rc == 2
+    assert called["yes"]
+    err = capsys.readouterr().err
+    assert "unknown category and no --size given" in err
+
+
+def test_run_dim_mismatch_no_size_errors(tmp_path, monkeypatch, capsys):
+    clip = tmp_path / "clip.mp4"
+    _make_plain_clip(clip)
+
+    def fake_classify_box(frame, box, predict_fn=None):
+        return ObjectCategory(name="car", dim_type="height",
+                              default_size_m=1.5, confidence=0.9)
+
+    monkeypatch.setattr(classify_mod, "classify_box", fake_classify_box)
+
+    def fail_run_pipeline(*a, **k):
+        raise AssertionError("run_pipeline must not be called")
+
+    monkeypatch.setattr(cli, "run_pipeline", fail_run_pipeline)
+
+    rc = cli.main(["run", "--video", str(clip), "--box", "0,0,10,10",
+                   "--fps", "30", "--dim", "diameter"])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "--dim diameter does not match detected category" in err
+    assert "1.5" in err
+
+
+def test_size_ref_garbage_reference_errors(capsys):
+    rc = cli.main(["size-ref", "--object-px", "300", "--reference-px", "428",
+                   "--reference", "not-a-number"])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "--reference must be" in err

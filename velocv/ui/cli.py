@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
 
 import cv2
 
@@ -46,12 +45,24 @@ def _cmd_run(a) -> int:
               f"(hfov {a.hfov} deg) - accuracy reduced")
 
     if a.select:
+        if a.box:
+            print("[velocv] both --box and --select given; using --select "
+                  "and ignoring --box", file=sys.stderr)
         frame = _read_frame(a.video, a.frame)
         x, y, w, h = cv2.selectROI("select object", frame)
         cv2.destroyAllWindows()
         box = (int(x), int(y), int(w), int(h))
     else:
-        box = tuple(int(v) for v in a.box.split(","))
+        try:
+            box = tuple(int(v) for v in a.box.split(","))
+        except ValueError:
+            print(f"[velocv] --box must be 'x,y,w,h' as integers, got "
+                  f"{a.box!r}", file=sys.stderr)
+            return 2
+        if len(box) != 4:
+            print(f"[velocv] --box must have exactly 4 values 'x,y,w,h', "
+                  f"got {a.box!r}", file=sys.stderr)
+            return 2
 
     dim, size = a.dim, a.size
     if dim is None or size is None:
@@ -59,6 +70,12 @@ def _cmd_run(a) -> int:
         cat = classify_box(_read_frame(a.video, a.frame), box)
         print(f"[velocv] detected category: {cat.name} "
               f"(confidence {cat.confidence:.2f})")
+        if dim is not None and dim != cat.dim_type and size is None:
+            print(f"[velocv] --dim {dim} does not match detected category "
+                  f"{cat.name!r}'s dimension ({cat.dim_type}); its default "
+                  f"size ({cat.default_size_m} m) would be wrong for {dim}. "
+                  f"Provide --size METERS explicitly.", file=sys.stderr)
+            return 2
         dim = dim or cat.dim_type
         if size is None:
             if cat.default_size_m is None:
