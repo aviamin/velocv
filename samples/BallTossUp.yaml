@@ -1,0 +1,5 @@
+fps: 30.0
+box: [214, 74, 20, 20]
+frame: 25
+dim: diameter
+size_m: 0.02
