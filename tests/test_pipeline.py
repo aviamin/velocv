@@ -66,6 +66,30 @@ def test_flight_mode_falls_back_to_general_when_no_segment_found(tmp_path):
     assert res.kinematics is not None
 
 
+@pytest.mark.parametrize("n_frames", [10, 11])
+def test_flight_mode_warns_in_narrow_good_frame_gap(tmp_path, n_frames):
+    # The sparse-tracking guard forces pixel-only output below 10 good
+    # frames, and the flight-segment search only runs at >= 12 good frames.
+    # That leaves a gap at exactly 10-11 good frames where mode="flight"
+    # must still emit the "no ballistic segment found" fallback warning
+    # instead of silently falling through to general mode.
+    cam = CameraModel(fx=900.0, fy=900.0, cx=480.0, cy=270.0, width=960, height=540)
+    fps = 120.0
+    times = np.arange(n_frames) / fps
+    v0 = np.array([2.0, -3.5, 0.5])
+    traj = ballistic_trajectory(np.array([-0.8, 0.3, 3.0]), v0, times)
+    clip = tmp_path / "clip.mp4"
+    masks = render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    res = run_pipeline(clip, box=(0, 0, 10, 10), prompt_frame_idx=0,
+                       capture_fps=fps, camera=cam, dim_type="diameter",
+                       size_m=0.22, mode="flight", outdir=tmp_path / "out",
+                       tracker=FakeTracker(masks))
+    assert res.metrics["mode"] == "general"
+    assert any("no ballistic segment found" in w for w in res.metrics["warnings"])
+    assert res.kinematics is not None
+
+
 def test_camera_motion_forces_pixel_only_output(tmp_path):
     # A panning background must refuse real-world units even though the
     # object itself is tracked fine every frame.

@@ -142,8 +142,8 @@ def run_pipeline(video_path, box, prompt_frame_idx, capture_fps,
 
     kin, flight, used_mode = None, None, "general"
 
-    if mode in ("auto", "flight") and len(good) >= 12:
-        segments = find_flight_segments(times, uv, camera)
+    if mode in ("auto", "flight"):
+        segments = find_flight_segments(times, uv, camera) if len(good) >= 12 else []
         if segments:
             s, e = max(segments, key=lambda se: se[1] - se[0])
             s, e = _extend_segment(times, uv, camera, s, e, len(good))
