@@ -2,8 +2,9 @@ import numpy as np
 import pytest
 from velocv.core.camera import CameraModel
 from velocv.tracking.base import FakeTracker
-from velocv.ui.webapp import (MAX_FRAMES, box_from_annotation, extract_frame,
-                              format_summary, preview_mask, process)
+from velocv.ui.webapp import (MAX_FRAMES, box_from_annotation, detect_category,
+                              extract_frame, format_summary, preview_mask,
+                              process)
 from velocv.validate.synthetic import ballistic_trajectory, render_ball_clip
 
 
@@ -75,6 +76,41 @@ def test_box_from_annotation_rejects_missing_box():
         box_from_annotation({"boxes": []})
     with pytest.raises(ValueError, match="draw a box"):
         box_from_annotation(None)
+
+
+def test_detect_category_known_object_returns_defaults(tmp_path):
+    cam = CameraModel(fx=600.0, fy=600.0, cx=320.0, cy=240.0,
+                      width=640, height=480)
+    fps, n = 30.0, 5
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([0.0, 0.0, 3.0]),
+                                np.array([0.0, 0.0, 0.0]), times)
+    clip = tmp_path / "clip.mp4"
+    render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    annotation = {"boxes": [{"xmin": 10, "ymin": 10, "xmax": 100, "ymax": 100}]}
+    cat = detect_category(str(clip), annotation, 0,
+                          predict_fn=lambda crop: ("sports ball", 0.9))
+    assert cat.name == "sports ball"
+    assert cat.dim_type == "diameter"
+    assert cat.default_size_m == 0.22
+    assert cat.confidence == 0.9
+
+
+def test_detect_category_unknown_object_has_no_default(tmp_path):
+    cam = CameraModel(fx=600.0, fy=600.0, cx=320.0, cy=240.0,
+                      width=640, height=480)
+    fps, n = 30.0, 5
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([0.0, 0.0, 3.0]),
+                                np.array([0.0, 0.0, 0.0]), times)
+    clip = tmp_path / "clip.mp4"
+    render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    annotation = {"boxes": [{"xmin": 10, "ymin": 10, "xmax": 100, "ymax": 100}]}
+    cat = detect_category(str(clip), annotation, 0,
+                          predict_fn=lambda crop: ("frisbee", 0.7))
+    assert cat.name == "frisbee" and cat.default_size_m is None
 
 
 def test_preview_mask_draws_contour_over_the_frame(tmp_path):

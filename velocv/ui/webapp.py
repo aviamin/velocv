@@ -32,6 +32,19 @@ def _get_tracker():
         _tracker = Sam2Tracker()
     return _tracker
 
+
+_yolo_predict = None
+
+
+def _get_yolo_predict():
+    """Same caching reasoning as _get_tracker(), for the YOLO category
+    classifier used by detect_category()."""
+    global _yolo_predict
+    if _yolo_predict is None:
+        from velocv.tracking.classify import _yolo_predict_fn
+        _yolo_predict = _yolo_predict_fn()
+    return _yolo_predict
+
 INTRO = """# 🎯 VeloCV
 ### Real-world speed & acceleration from a single camera — no calibration needed
 
@@ -98,6 +111,21 @@ def preview_mask(video_file: str, annotation: dict | None, frame_idx: int,
                                    cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(overlay, contours, -1, (0, 220, 0), 3)
     return overlay
+
+
+def detect_category(video_file: str, annotation: dict | None, frame_idx: int,
+                    predict_fn=None):
+    """Guess the tracked object's category from the drawn box (YOLO, a
+    single cheap forward pass) so the UI can show what it thinks you're
+    tracking and suggest a real-world size instead of leaving it blank.
+    Already existed for the CLI (tracking/classify.py) but was never wired
+    into the web demo. Never invents a size for an unrecognized category --
+    that's classify_box's existing contract, unchanged here."""
+    from velocv.tracking.classify import classify_box
+    x, y, w, h = box_from_annotation(annotation)
+    frame_rgb = extract_frame(video_file, frame_idx)
+    frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+    return classify_box(frame_bgr, (x, y, w, h), predict_fn=predict_fn)
 
 
 def format_summary(metrics: dict) -> str:
@@ -175,7 +203,8 @@ def build_app():
                 preview_btn = gr.Button("👁 Preview (check SAM2 got the "
                                        "right object — takes a few seconds)")
                 preview_out = gr.Image(label="preview: SAM2's mask on this "
-                                       "frame", visible=False)
+                                       "frame", visible=False, interactive=False)
+                category_out = gr.Markdown()
 
                 gr.Markdown("#### 3. Capture details")
                 fps = gr.Number(label="TRUE capture fps", value=30.0)
@@ -210,14 +239,30 @@ def build_app():
         def preview_click(video_file, annotation, frame_idx):
             try:
                 img = preview_mask(video_file, annotation, int(frame_idx))
+                cat = detect_category(video_file, annotation, int(frame_idx),
+                                      predict_fn=_get_yolo_predict())
+                if cat.default_size_m is not None:
+                    cat_msg = (f"🏷️ Looks like a **{cat.name}** "
+                              f"({cat.confidence:.0%} confidence) — "
+                              f"suggested **{cat.dim_type}**: "
+                              f"**{cat.default_size_m} m** (edit below if wrong)")
+                    dim_v, size_v = gr.update(value=cat.dim_type), \
+                        gr.update(value=cat.default_size_m)
+                else:
+                    cat_msg = (f"🏷️ Looks like a **{cat.name}** "
+                              f"({cat.confidence:.0%} confidence) — no known "
+                              "default size for this category, set it "
+                              "manually below")
+                    dim_v, size_v = gr.update(), gr.update()
                 return gr.update(value=img, visible=True), \
-                    gr.update(visible=False)
+                    gr.update(visible=False), cat_msg, dim_v, size_v
             except Exception as e:
                 return gr.update(visible=False), \
-                    gr.update(value=f"### ⚠️ {e}", visible=True)
+                    gr.update(value=f"### ⚠️ {e}", visible=True), "", \
+                    gr.update(), gr.update()
 
         preview_btn.click(fn=preview_click, inputs=[video, annotator, frame],
-                          outputs=[preview_out, status])
+                          outputs=[preview_out, status, category_out, dim, size])
 
         def run_click(video_file, annotation, frame_idx, fps_v, dim_v, size_v,
                      progress=gr.Progress()):
