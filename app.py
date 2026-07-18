@@ -7,4 +7,4 @@ from velocv.ui.webapp import _get_tracker, _get_yolo_predict, build_app
 _get_tracker()
 _get_yolo_predict()
 
-build_app().launch(theme=gr.themes.Ocean())
+build_app().launch(theme=gr.themes.Ocean(), server_name="0.0.0.0")
