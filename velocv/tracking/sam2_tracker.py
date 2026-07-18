@@ -16,6 +16,8 @@ two-session approach in the original sketch.
 """
 from __future__ import annotations
 
+from typing import Callable
+
 import numpy as np
 import torch
 
@@ -33,12 +35,19 @@ class Sam2Tracker:
         self.processor = Sam2VideoProcessor.from_pretrained(model_id)
 
     def track(self, frames: list[np.ndarray], box: tuple[int, int, int, int],
-              prompt_frame_idx: int) -> list[np.ndarray]:
+              prompt_frame_idx: int,
+              on_frame: Callable[[int, int], None] | None = None
+              ) -> list[np.ndarray]:
         """One boolean mask (H, W) per frame; empty mask means lost.
 
         `frames` arrive as BGR uint8 (OpenCV/cv2.VideoCapture convention) and
         are converted to RGB before being handed to the model. `box` is
         `(x, y, w, h)` in pixel coordinates on `frames[prompt_frame_idx]`.
+        `on_frame(done, total)`, if given, is called after each frame's mask
+        is computed (SAM2-tiny is CPU-bound at roughly 2s/frame regardless of
+        input resolution -- the model always resizes to a fixed 1024x1024
+        internally -- so per-frame progress is the only lever a caller has
+        for showing the user this isn't stuck).
         """
         n = len(frames)
         if n == 0:
@@ -69,6 +78,8 @@ class Sam2Tracker:
             for out in self.model.propagate_in_video_iterator(
                     session, start_frame_idx=prompt_frame_idx):
                 masks[out.frame_idx] = self._to_bool_mask(out.pred_masks, h, w)
+                if on_frame is not None:
+                    on_frame(len(masks), n)
 
             # Backward pass: prompt_frame_idx -> 0. Native `reverse=True`
             # reuses the SAME session (video already encoded once); when
@@ -77,6 +88,8 @@ class Sam2Tracker:
                 for out in self.model.propagate_in_video_iterator(
                         session, start_frame_idx=prompt_frame_idx, reverse=True):
                     masks[out.frame_idx] = self._to_bool_mask(out.pred_masks, h, w)
+                    if on_frame is not None:
+                        on_frame(len(masks), n)
 
         empty = np.zeros((h, w), dtype=bool)
         return [masks.get(i, empty) for i in range(n)]

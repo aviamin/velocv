@@ -11,9 +11,26 @@ import numpy as np
 from velocv.core.camera import CameraModel
 from velocv.pipeline import run_pipeline
 
-MAX_FRAMES = 300
+# SAM2-tiny is CPU-bound at ~2s/frame on this demo server regardless of input
+# resolution (it always resizes to a fixed 1024x1024 internally). Capped at
+# 90 frames so the worst case stays under ~4 minutes instead of the ~10+
+# minutes a 300-frame clip would take.
+MAX_FRAMES = 90
 
 SAMPLE_DIR = Path(__file__).resolve().parent.parent.parent / "samples"
+
+_tracker = None
+
+
+def _get_tracker():
+    """Load the SAM2 model once and reuse it across requests. Loading it
+    fresh on every Run click (the original bug here) wasted ~7-10s per run
+    for no benefit since the model is stateless between calls."""
+    global _tracker
+    if _tracker is None:
+        from velocv.tracking.sam2_tracker import Sam2Tracker
+        _tracker = Sam2Tracker()
+    return _tracker
 
 INTRO = """# 🎯 VeloCV
 ### Real-world speed & acceleration from a single camera — no calibration needed
@@ -27,8 +44,11 @@ NOTES = """
   Chrome/Edge can't preview directly in the box above — that's just the
   browser, not a failed upload. The frame below it is decoded on the
   server and will show correctly regardless.
-- **Processing takes 1-3 minutes** for a short clip — SAM2 runs on CPU on
-  this demo server. The annotated video below will autoplay once it's done.
+- **Processing takes a couple of minutes** for a short clip — SAM2 runs on
+  CPU on this demo server at roughly 2 seconds *per frame*, independent of
+  your video's resolution. Clips are capped at 90 frames (~3s at 30fps) to
+  keep the worst case bounded. The annotated video below will autoplay once
+  it's done.
 - **Accuracy here is directional, not precise** — this demo uses estimated
   camera intrinsics (no checkerboard calibration). See the README for
   calibrated real-footage validation numbers.
@@ -89,7 +109,8 @@ def format_summary(metrics: dict) -> str:
 
 
 def process(video_file: str, x: int, y: int, w: int, h: int, frame: int,
-            fps: float, dim: str, size_m: float | None, tracker=None):
+            fps: float, dim: str, size_m: float | None, tracker=None,
+            on_frame=None):
     cap = cv2.VideoCapture(video_file)
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -103,7 +124,7 @@ def process(video_file: str, x: int, y: int, w: int, h: int, frame: int,
     res = run_pipeline(video_file, (int(x), int(y), int(w), int(h)),
                        int(frame), float(fps), cam, dim,
                        float(size_m) if size_m else None, "auto", outdir,
-                       tracker=tracker)
+                       tracker=tracker or _get_tracker(), on_frame=on_frame)
     return str(res.annotated_video), res.metrics
 
 
@@ -163,15 +184,21 @@ def build_app():
         video.change(load_frame, inputs=[video, frame], outputs=annotator)
         frame.change(load_frame, inputs=[video, frame], outputs=annotator)
 
-        def run_click(video_file, annotation, frame_idx, fps_v, dim_v, size_v):
+        def run_click(video_file, annotation, frame_idx, fps_v, dim_v, size_v,
+                     progress=gr.Progress()):
             # Caught here (rather than left to raise) so the "processing..."
             # status always clears - a raised exception would stop this
             # chained event before the status-hiding step ran, leaving a
             # stale "still processing" message on screen after a failure.
             try:
                 x, y, w, h = box_from_annotation(annotation)
+
+                def on_frame(done, total):
+                    progress((done, total), desc=f"Tracking frame {done}/{total}")
+
                 out_path, metrics = process(video_file, x, y, w, h, frame_idx,
-                                            fps_v, dim_v, size_v)
+                                            fps_v, dim_v, size_v,
+                                            on_frame=on_frame)
                 return out_path, format_summary(metrics), metrics, \
                     gr.update(visible=False)
             except Exception as e:

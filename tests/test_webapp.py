@@ -10,7 +10,7 @@ from velocv.validate.synthetic import ballistic_trajectory, render_ball_clip
 def test_process_returns_video_and_metrics(tmp_path):
     cam = CameraModel(fx=900.0, fy=900.0, cx=480.0, cy=270.0,
                       width=960, height=540)
-    fps, n = 120.0, 100
+    fps, n = 120.0, 60
     times = np.arange(n) / fps
     traj = ballistic_trajectory(np.array([-0.8, 0.3, 3.0]),
                                 np.array([2.0, -3.5, 0.5]), times)

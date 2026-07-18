@@ -98,7 +98,8 @@ def _extend_segment(times, uv, camera: CameraModel, s: int, e: int, n: int,
 
 def run_pipeline(video_path, box, prompt_frame_idx, capture_fps,
                  camera: CameraModel, dim_type: str, size_m: float | None,
-                 mode: str, outdir, tracker=None) -> PipelineResult:
+                 mode: str, outdir, tracker=None, on_frame=None
+                 ) -> PipelineResult:
     if mode not in ("auto", "flight", "general"):
         raise ValueError(f"mode must be auto|flight|general, got {mode!r}")
     outdir = Path(outdir)
@@ -111,7 +112,7 @@ def run_pipeline(video_path, box, prompt_frame_idx, capture_fps,
     if tracker is None:
         from velocv.tracking.sam2_tracker import Sam2Tracker
         tracker = Sam2Tracker()
-    masks = tracker.track(frames, box, prompt_frame_idx)
+    masks = tracker.track(frames, box, prompt_frame_idx, on_frame=on_frame)
 
     obs = [measure_mask(m, i, dim=dim_type) for i, m in enumerate(masks)]
     good = [o for o in obs if o.ok]
