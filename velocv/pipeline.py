@@ -11,7 +11,7 @@ import numpy as np
 from velocv.core.ballistic import (G, FlightFit, find_flight_segments,
                                    fit_flight)
 from velocv.core.camera import CameraModel
-from velocv.core.measure import measure_mask
+from velocv.core.measure import measure_mask, reject_size_outliers
 from velocv.core.smoothing import Kinematics, general_kinematics
 from velocv.core.stillness import camera_moving
 from velocv.renderer import render_video
@@ -114,8 +114,12 @@ def run_pipeline(video_path, box, prompt_frame_idx, capture_fps,
         tracker = Sam2Tracker()
     masks = tracker.track(frames, box, prompt_frame_idx, on_frame=on_frame)
 
-    obs = [measure_mask(m, i, dim=dim_type) for i, m in enumerate(masks)]
+    obs = reject_size_outliers([measure_mask(m, i, dim=dim_type)
+                               for i, m in enumerate(masks)])
     good = [o for o in obs if o.ok]
+    if any("size_glitch" in o.flags for o in obs):
+        warnings.append("rejected frame(s) with an implausible abrupt size "
+                        "change (likely a tracking artifact)")
 
     moving = camera_moving(frames, masks)
     if moving:

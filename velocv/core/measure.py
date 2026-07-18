@@ -55,3 +55,36 @@ def measure_mask(mask: np.ndarray, frame_idx: int, dim: str = "diameter") -> Obs
         flags.append("edge")
 
     return Observation(frame_idx, centroid, size, True, flags)
+
+
+def reject_size_outliers(observations: list[Observation], window: int = 5,
+                         rel_threshold: float = 0.3) -> list[Observation]:
+    """Flag frames whose measured size collapses or spikes abruptly relative
+    to recent history as unreliable (ok=False, flagged 'size_glitch').
+
+    Real-world motion at video framerates can't change an object's apparent
+    size by rel_threshold (default 30%) in a single frame -- depth changes
+    gradually, bounded by velocity. A one-frame jump past that is measurement
+    noise, not physics. This catches (independent of hardcoding "drop the
+    last frame") a real, confirmed SAM2 behavior found during validation:
+    the mask abruptly undersizes on the last trackable frame before an
+    object leaves the frame or is caught, which otherwise produces
+    physically-impossible speed/acceleration spikes (e.g. ~29 m/s for a
+    0.55s fall that tops out near 5.4 m/s). Confirmed across 3 independent
+    real clips, always as a collapse, never a spike -- but the check is
+    symmetric since the physical argument (bounded depth velocity) cuts
+    both ways.
+    """
+    result = list(observations)
+    history: list[float] = []
+    for i, o in enumerate(result):
+        if not o.ok or o.size_px is None:
+            continue
+        if len(history) >= 3:
+            ref = float(np.median(history[-window:]))
+            if abs(o.size_px - ref) > rel_threshold * ref:
+                result[i] = Observation(o.frame_idx, o.centroid, o.size_px,
+                                        False, o.flags + ["size_glitch"])
+                continue
+        history.append(o.size_px)
+    return result

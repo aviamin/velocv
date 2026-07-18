@@ -3,7 +3,7 @@ import pytest
 from velocv.core.camera import CameraModel
 from velocv.tracking.base import FakeTracker
 from velocv.ui.webapp import (MAX_FRAMES, box_from_annotation, extract_frame,
-                              format_summary, process)
+                              format_summary, preview_mask, process)
 from velocv.validate.synthetic import ballistic_trajectory, render_ball_clip
 
 
@@ -75,6 +75,41 @@ def test_box_from_annotation_rejects_missing_box():
         box_from_annotation({"boxes": []})
     with pytest.raises(ValueError, match="draw a box"):
         box_from_annotation(None)
+
+
+def test_preview_mask_draws_contour_over_the_frame(tmp_path):
+    cam = CameraModel(fx=600.0, fy=600.0, cx=320.0, cy=240.0,
+                      width=640, height=480)
+    fps, n = 30.0, 5
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([0.0, 0.0, 3.0]),
+                                np.array([0.0, 0.0, 0.0]), times)
+    clip = tmp_path / "clip.mp4"
+    masks = render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    annotation = {"boxes": [{"xmin": 10, "ymin": 10, "xmax": 100, "ymax": 100}]}
+    overlay = preview_mask(str(clip), annotation, 0,
+                          tracker=FakeTracker([masks[0]]))
+
+    frame = extract_frame(str(clip), 0)
+    assert overlay.shape == frame.shape
+    assert not np.array_equal(overlay, frame)  # contour was actually drawn
+
+
+def test_preview_mask_rejects_empty_mask(tmp_path):
+    cam = CameraModel(fx=600.0, fy=600.0, cx=320.0, cy=240.0,
+                      width=640, height=480)
+    fps, n = 30.0, 5
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([0.0, 0.0, 3.0]),
+                                np.array([0.0, 0.0, 0.0]), times)
+    clip = tmp_path / "clip.mp4"
+    render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    annotation = {"boxes": [{"xmin": 10, "ymin": 10, "xmax": 100, "ymax": 100}]}
+    empty_mask = np.zeros((480, 640), dtype=bool)
+    with pytest.raises(ValueError, match="didn't find anything"):
+        preview_mask(str(clip), annotation, 0, tracker=FakeTracker([empty_mask]))
 
 
 def test_format_summary_general_mode():

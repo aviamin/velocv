@@ -33,6 +33,31 @@ def test_auto_mode_picks_flight_and_recovers_speed(synthetic_case):
     assert (res.outdir / "metrics.json").exists()
 
 
+def test_pipeline_rejects_trailing_size_glitch(synthetic_case):
+    # Reproduces the real bug found during validation: SAM2's mask abruptly
+    # undersizes on the last trackable frame, which general mode's
+    # back-projection turns into a physically-impossible speed spike (a
+    # confirmed real clip hit 28.7 m/s for a fall that tops out ~5.4 m/s).
+    # Simulated here by eroding the final mask far past any real single-frame
+    # size change, without touching the (real) tracker/measurement code.
+    cam, fps, clip, masks, v0, tmp = synthetic_case
+    glitched = list(masks)
+    last = glitched[-1].astype(np.uint8)
+    eroded = cv2.erode(last, np.ones((19, 19), np.uint8), iterations=1)
+    assert eroded.any(), "test setup: eroded mask must not vanish entirely"
+    glitched[-1] = eroded.astype(bool)
+
+    res = run_pipeline(clip, box=(0, 0, 10, 10), prompt_frame_idx=0,
+                       capture_fps=fps, camera=cam, dim_type="diameter",
+                       size_m=0.22, mode="general", outdir=tmp / "out_glitch",
+                       tracker=FakeTracker(glitched))
+
+    assert any("implausible abrupt size" in w for w in res.metrics["warnings"])
+    # True speed here peaks ~5 m/s; without the fix this same glitched mask
+    # measurably inflates it to ~19 m/s (verified by disabling the filter).
+    assert res.metrics["speed_max_ms"] < 10.0
+
+
 def test_general_mode_without_size_is_pixel_only(synthetic_case):
     cam, fps, clip, masks, v0, tmp = synthetic_case
     res = run_pipeline(clip, box=(0, 0, 10, 10), prompt_frame_idx=0,

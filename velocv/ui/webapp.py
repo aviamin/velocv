@@ -81,6 +81,25 @@ def box_from_annotation(annotation: dict | None) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
+def preview_mask(video_file: str, annotation: dict | None, frame_idx: int,
+                 tracker=None) -> np.ndarray:
+    """Run SAM2 on just the prompt frame (~2-3s, vs. minutes for the full
+    clip) so the user can confirm it grabbed the right object before
+    committing to the full multi-frame tracking run."""
+    x, y, w, h = box_from_annotation(annotation)
+    frame_rgb = extract_frame(video_file, frame_idx)
+    frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+    mask = (tracker or _get_tracker()).track([frame_bgr], (x, y, w, h), 0)[0]
+    if not mask.any():
+        raise ValueError("SAM2 didn't find anything in that box - try "
+                         "adjusting it or picking a different frame")
+    overlay = frame_rgb.copy()
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(overlay, contours, -1, (0, 220, 0), 3)
+    return overlay
+
+
 def format_summary(metrics: dict) -> str:
     """Human-readable Markdown summary of a metrics dict (raw JSON stays
     available separately for anyone who wants the exact numbers)."""
@@ -153,6 +172,10 @@ def build_app():
                 annotator = image_annotator(
                     label="SAM2 will track whatever you box here",
                     single_box=True, disable_edit_boxes=True)
+                preview_btn = gr.Button("👁 Preview (check SAM2 got the "
+                                       "right object — takes a few seconds)")
+                preview_out = gr.Image(label="preview: SAM2's mask on this "
+                                       "frame", visible=False)
 
                 gr.Markdown("#### 3. Capture details")
                 fps = gr.Number(label="TRUE capture fps", value=30.0)
@@ -183,6 +206,18 @@ def build_app():
 
         video.change(load_frame, inputs=[video, frame], outputs=annotator)
         frame.change(load_frame, inputs=[video, frame], outputs=annotator)
+
+        def preview_click(video_file, annotation, frame_idx):
+            try:
+                img = preview_mask(video_file, annotation, int(frame_idx))
+                return gr.update(value=img, visible=True), \
+                    gr.update(visible=False)
+            except Exception as e:
+                return gr.update(visible=False), \
+                    gr.update(value=f"### ⚠️ {e}", visible=True)
+
+        preview_btn.click(fn=preview_click, inputs=[video, annotator, frame],
+                          outputs=[preview_out, status])
 
         def run_click(video_file, annotation, frame_idx, fps_v, dim_v, size_v,
                      progress=gr.Progress()):
