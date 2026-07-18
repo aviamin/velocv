@@ -175,9 +175,10 @@ python -m velocv run --video clip.mov --select --frame 0 --fps 30 \
     --camera camera.yaml --dim diameter --size 0.0762 --mode auto --out results/
 ```
 
-Or try it without installing anything: a Gradio web demo
-(`velocv/ui/webapp.py`) runs at the estimated-intrinsics tier for casual,
-no-setup use — usable straight from a phone browser.
+Prefer a browser UI over the CLI? `python app.py` launches a local Gradio
+web demo (`velocv/ui/webapp.py`) at http://127.0.0.1:7860, running at the
+estimated-intrinsics tier for casual, drag-and-drop use with no calibration
+step required.
 
 ---
 
