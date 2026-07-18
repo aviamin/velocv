@@ -1,10 +1,11 @@
+import cv2
 import numpy as np
 import pytest
 from velocv.core.camera import CameraModel
 from velocv.tracking.base import FakeTracker
 from velocv.ui.webapp import (MAX_FRAMES, box_from_annotation, detect_category,
-                              extract_frame, format_summary, preview_mask,
-                              process)
+                              ensure_browser_playable, extract_frame,
+                              format_summary, preview_mask, process)
 from velocv.validate.synthetic import ballistic_trajectory, render_ball_clip
 
 
@@ -50,6 +51,25 @@ def test_extract_frame_returns_rgb_array_of_video_size(tmp_path):
 
     frame = extract_frame(str(clip), 0)
     assert frame.shape == (480, 640, 3)
+
+
+def test_ensure_browser_playable_produces_readable_h264(tmp_path):
+    cam = CameraModel(fx=600.0, fy=600.0, cx=320.0, cy=240.0,
+                      width=640, height=480)
+    fps, n = 30.0, 10
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([0.0, 0.0, 3.0]),
+                                np.array([0.0, 0.0, 0.0]), times)
+    clip = tmp_path / "clip.mp4"
+    render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    out_path = ensure_browser_playable(str(clip))
+
+    cap_in, cap_out = cv2.VideoCapture(str(clip)), cv2.VideoCapture(out_path)
+    assert cap_out.get(cv2.CAP_PROP_FRAME_COUNT) == cap_in.get(cv2.CAP_PROP_FRAME_COUNT)
+    ok, out_frame = cap_out.read()
+    assert ok and out_frame is not None
+    cap_in.release(), cap_out.release()
 
 
 def test_extract_frame_invalid_index_raises(tmp_path):

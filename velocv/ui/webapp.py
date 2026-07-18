@@ -2,6 +2,7 @@
 Runs at the 'estimated' calibration tier (visitors have no checkerboard)."""
 from __future__ import annotations
 
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -53,10 +54,10 @@ tracks its exact outline frame-by-frame (via Meta's SAM2) and fits the
 physics to report real speed and acceleration."""
 
 NOTES = """
-- **`.mov` preview looks black?** iPhone clips use a codec (HEVC) that
-  Chrome/Edge can't preview directly in the box above — that's just the
-  browser, not a failed upload. The frame below it is decoded on the
-  server and will show correctly regardless.
+- **Uploading a `.mov`?** It's automatically re-encoded right after upload
+  so the preview plays in-browser (iPhone clips use HEVC, which Chrome/Edge
+  can't decode in a `<video>` tag) — this adds a couple of seconds before
+  the preview appears, that's normal.
 - **Processing takes a couple of minutes** for a short clip — SAM2 runs on
   CPU on this demo server at roughly 2 seconds *per frame*, independent of
   your video's resolution. Clips are capped at 90 frames (~3s at 30fps) to
@@ -69,6 +70,22 @@ NOTES = """
 
 PROCESSING_MSG = ("### ⏳ Tracking the object and fitting the physics...\n"
                   "This runs on CPU and can take 1-3 minutes for a short clip.")
+
+
+def ensure_browser_playable(video_file: str) -> str:
+    """Re-encode to H.264 into a new temp file so the browser can actually
+    preview it, regardless of source codec. iPhone .mov clips are HEVC,
+    which Chrome/Edge won't decode in a <video> tag -- the upload itself is
+    fine (OpenCV/ffmpeg read HEVC fine server-side, which is why tracking
+    still worked even though the preview looked black), only the in-browser
+    preview needs this."""
+    import imageio_ffmpeg
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    out_path = tempfile.mktemp(suffix=".mp4")
+    subprocess.run([ffmpeg, "-y", "-i", str(video_file), "-c:v", "libx264",
+                   "-pix_fmt", "yuv420p", "-an", out_path],
+                  check=True, capture_output=True)
+    return out_path
 
 
 def extract_frame(video_file: str, frame_idx: int) -> np.ndarray:
@@ -233,7 +250,22 @@ def build_app():
             return {"image": extract_frame(video_file, int(frame_idx)),
                     "boxes": []}
 
-        video.change(load_frame, inputs=[video, frame], outputs=annotator)
+        def transcode_and_load(video_file, frame_idx):
+            # Bound to .upload() (fires only on a genuine user upload), not
+            # .change() -- this handler replaces `video`'s own value with
+            # the transcoded copy, and .change() alone would re-fire itself
+            # on that update. .upload() only dispatches from real frontend
+            # uploads, so updating video's value here can't loop.
+            if not video_file:
+                return None, None
+            transcoded = ensure_browser_playable(video_file)
+            return transcoded, {"image": extract_frame(transcoded, int(frame_idx)),
+                                "boxes": []}
+
+        video.change(lambda v: None if not v else gr.skip(), inputs=video,
+                    outputs=annotator)
+        video.upload(transcode_and_load, inputs=[video, frame],
+                    outputs=[video, annotator])
         frame.change(load_frame, inputs=[video, frame], outputs=annotator)
 
         def preview_click(video_file, annotation, frame_idx):
