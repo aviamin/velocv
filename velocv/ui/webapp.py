@@ -15,12 +15,27 @@ MAX_FRAMES = 300
 
 SAMPLE_DIR = Path(__file__).resolve().parent.parent.parent / "samples"
 
-INTRO = """# VeloCV — speed & acceleration from a single camera
-Drag a box around the object on the frame shown below. **Slow-motion
-uploads:** enter the TRUE capture fps (iPhone slo-mo files claim 30 fps; the
-real rate is 120/240). Results here use estimated camera intrinsics —
-accuracy is reduced vs. a checkerboard-calibrated run (see README). Clips
-are capped at 300 frames on this demo server."""
+INTRO = """# 🎯 VeloCV
+### Real-world speed & acceleration from a single camera — no calibration needed
+
+Upload a clip of anything in motion, drag a box around it once, and VeloCV
+tracks its exact outline frame-by-frame (via Meta's SAM2) and fits the
+physics to report real speed and acceleration."""
+
+NOTES = """
+- **`.mov` preview looks black?** iPhone clips use a codec (HEVC) that
+  Chrome/Edge can't preview directly in the box above — that's just the
+  browser, not a failed upload. The frame below it is decoded on the
+  server and will show correctly regardless.
+- **Processing takes 1-3 minutes** for a short clip — SAM2 runs on CPU on
+  this demo server. The annotated video below will autoplay once it's done.
+- **Accuracy here is directional, not precise** — this demo uses estimated
+  camera intrinsics (no checkerboard calibration). See the README for
+  calibrated real-footage validation numbers.
+"""
+
+PROCESSING_MSG = ("### ⏳ Tracking the object and fitting the physics...\n"
+                  "This runs on CPU and can take 1-3 minutes for a short clip.")
 
 
 def extract_frame(video_file: str, frame_idx: int) -> np.ndarray:
@@ -44,6 +59,33 @@ def box_from_annotation(annotation: dict | None) -> tuple[int, int, int, int]:
     if w <= 0 or h <= 0:
         raise ValueError("drawn box has zero size - draw it again")
     return x, y, w, h
+
+
+def format_summary(metrics: dict) -> str:
+    """Human-readable Markdown summary of a metrics dict (raw JSON stays
+    available separately for anyone who wants the exact numbers)."""
+    lines = [f"### Results — {metrics['mode']} mode, {metrics['tier']} tier",
+             f"Tracked **{metrics['n_frames_used']}** frames at "
+             f"{metrics['capture_fps']:g} fps."]
+
+    if "speed_mean_ms" in metrics:
+        lines.append(f"- **Mean speed:** {metrics['speed_mean_ms']:.2f} m/s "
+                     f"({metrics['speed_mean_kmh']:.1f} km/h)")
+        lines.append(f"- **Max speed:** {metrics['speed_max_ms']:.2f} m/s")
+
+    if "launch_speed_ms" in metrics:
+        lines.append(f"- **Launch speed:** {metrics['launch_speed_ms']:.2f} m/s "
+                     f"at {metrics['launch_angle_deg']:.1f}°")
+    if "fitted_g_ms2" in metrics:
+        lines.append(f"- **Fitted gravity:** {metrics['fitted_g_ms2']:.2f} m/s² "
+                     f"({metrics['fitted_g_error_pct']:.1f}% from 9.81 m/s²)")
+
+    if metrics.get("warnings"):
+        lines.append("\n**Warnings:**")
+        for warning in metrics["warnings"]:
+            lines.append(f"- ⚠️ {warning}")
+
+    return "\n".join(lines)
 
 
 def process(video_file: str, x: int, y: int, w: int, h: int, frame: int,
@@ -74,25 +116,43 @@ def build_app():
         sample_clips = sorted(SAMPLE_DIR.glob("*.mp4")) if SAMPLE_DIR.is_dir() else []
         if sample_clips:
             names = ", ".join(f"`{p.name}`" for p in sample_clips)
-            gr.Markdown(f"Sample pre-calibrated clip(s) available in "
-                        f"`samples/`: {names}")
+            gr.Markdown(f"**Try a sample clip:** {names} (in the `samples/` "
+                        f"folder, or drag your own below)")
+
         with gr.Row():
             with gr.Column():
+                gr.Markdown("#### 1. Upload a clip")
                 video = gr.Video(label="input clip")
                 frame = gr.Number(label="prompt frame (which frame to draw "
-                                   "the box on)", value=0, precision=0)
+                                   "the box on — change this if the object "
+                                   "isn't visible in frame 0)", value=0,
+                                   precision=0)
+
+                gr.Markdown("#### 2. Drag a box around the object")
                 annotator = image_annotator(
-                    label="drag a box around the object",
+                    label="SAM2 will track whatever you box here",
                     single_box=True, disable_edit_boxes=True)
+
+                gr.Markdown("#### 3. Capture details")
                 fps = gr.Number(label="TRUE capture fps", value=30.0)
                 dim = gr.Dropdown(["diameter", "height"], value="diameter",
                                   label="pose-stable dimension")
                 size = gr.Number(label="real size (meters, blank = category "
                                  "average unavailable here)", value=0.22)
-                run = gr.Button("Run")
+
+                run = gr.Button("▶ Run", variant="primary")
+                status = gr.Markdown(visible=False)
+
+                with gr.Accordion("Notes / known quirks", open=False):
+                    gr.Markdown(NOTES)
+
             with gr.Column():
-                out_video = gr.Video(label="annotated output")
-                out_metrics = gr.JSON(label="metrics")
+                gr.Markdown("#### Results")
+                out_video = gr.Video(label="annotated output", autoplay=True,
+                                     loop=True)
+                out_summary = gr.Markdown()
+                with gr.Accordion("Raw metrics (JSON)", open=False):
+                    out_metrics = gr.JSON(label="metrics")
 
         def load_frame(video_file, frame_idx):
             if not video_file:
@@ -104,11 +164,22 @@ def build_app():
         frame.change(load_frame, inputs=[video, frame], outputs=annotator)
 
         def run_click(video_file, annotation, frame_idx, fps_v, dim_v, size_v):
-            x, y, w, h = box_from_annotation(annotation)
-            return process(video_file, x, y, w, h, frame_idx, fps_v, dim_v,
-                           size_v)
+            # Caught here (rather than left to raise) so the "processing..."
+            # status always clears - a raised exception would stop this
+            # chained event before the status-hiding step ran, leaving a
+            # stale "still processing" message on screen after a failure.
+            try:
+                x, y, w, h = box_from_annotation(annotation)
+                out_path, metrics = process(video_file, x, y, w, h, frame_idx,
+                                            fps_v, dim_v, size_v)
+                return out_path, format_summary(metrics), metrics, \
+                    gr.update(visible=False)
+            except Exception as e:
+                return None, f"### ⚠️ {e}", None, gr.update(visible=False)
 
-        run.click(fn=run_click,
-                  inputs=[video, annotator, frame, fps, dim, size],
-                  outputs=[out_video, out_metrics])
+        run.click(fn=lambda: gr.update(value=PROCESSING_MSG, visible=True),
+                 outputs=status, queue=False
+        ).then(fn=run_click,
+               inputs=[video, annotator, frame, fps, dim, size],
+               outputs=[out_video, out_summary, out_metrics, status])
     return demo

@@ -3,7 +3,7 @@ import pytest
 from velocv.core.camera import CameraModel
 from velocv.tracking.base import FakeTracker
 from velocv.ui.webapp import (MAX_FRAMES, box_from_annotation, extract_frame,
-                              process)
+                              format_summary, process)
 from velocv.validate.synthetic import ballistic_trajectory, render_ball_clip
 
 
@@ -75,3 +75,29 @@ def test_box_from_annotation_rejects_missing_box():
         box_from_annotation({"boxes": []})
     with pytest.raises(ValueError, match="draw a box"):
         box_from_annotation(None)
+
+
+def test_format_summary_general_mode():
+    metrics = {"mode": "general", "tier": "estimated", "capture_fps": 30,
+              "n_frames_used": 33, "speed_mean_ms": 3.7684,
+              "speed_max_ms": 9.3561, "speed_mean_kmh": 13.5662,
+              "warnings": ["estimated intrinsics: accuracy reduced"]}
+    summary = format_summary(metrics)
+    assert "general mode" in summary
+    assert "3.77 m/s" in summary
+    assert "9.36 m/s" in summary
+    assert "estimated intrinsics: accuracy reduced" in summary
+
+
+def test_format_summary_flight_mode_includes_gravity_fit():
+    metrics = {"mode": "flight", "tier": "calibrated", "capture_fps": 240,
+              "n_frames_used": 40, "launch_speed_ms": 5.2,
+              "launch_angle_deg": 68.3, "fitted_g_ms2": 8.95,
+              "fitted_g_error_pct": 8.72, "warnings": []}
+    summary = format_summary(metrics)
+    assert "flight mode" in summary
+    assert "5.20 m/s" in summary
+    assert "68.3" in summary
+    assert "8.95 m/s" in summary
+    assert "8.7%" in summary
+    assert "Warnings" not in summary

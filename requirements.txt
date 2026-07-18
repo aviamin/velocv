@@ -8,3 +8,5 @@ transformers>=4.56
 ultralytics
 gradio
 gradio_image_annotation
+imageio
+imageio-ffmpeg
