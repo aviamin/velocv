@@ -12,11 +12,12 @@ import numpy as np
 from velocv.core.camera import CameraModel
 from velocv.pipeline import run_pipeline
 
-# SAM2-tiny is CPU-bound at ~2s/frame on this demo server regardless of input
-# resolution (it always resizes to a fixed 1024x1024 internally). Capped at
-# 90 frames so the worst case stays under ~4 minutes instead of the ~10+
-# minutes a 300-frame clip would take.
-MAX_FRAMES = 90
+# SAM2-tiny is CPU-bound at ~2s/frame on a CPU-only server regardless of
+# input resolution (it always resizes to a fixed 1024x1024 internally).
+# Capped at 120 frames so a CPU deployment's worst case stays under ~5
+# minutes instead of the ~10+ minutes a 300-frame clip would take (a GPU
+# deployment finishes 120 frames in a few seconds either way).
+MAX_FRAMES = 120
 
 SAMPLE_DIR = Path(__file__).resolve().parent.parent.parent / "samples"
 
@@ -58,11 +59,11 @@ NOTES = """
   so the preview plays in-browser (iPhone clips use HEVC, which Chrome/Edge
   can't decode in a `<video>` tag) — this adds a couple of seconds before
   the preview appears, that's normal.
-- **Processing takes a couple of minutes** for a short clip — SAM2 runs on
-  CPU on this demo server at roughly 2 seconds *per frame*, independent of
-  your video's resolution. Clips are capped at 90 frames (~3s at 30fps) to
-  keep the worst case bounded. The annotated video below will autoplay once
-  it's done.
+- **Processing time depends on the server this is running on** — on CPU,
+  SAM2 takes roughly 2 seconds *per frame* independent of your video's
+  resolution; on GPU it's closer to real-time. Clips are capped at 120
+  frames (~4s at 30fps) to keep the worst case bounded. The annotated
+  video below will autoplay once it's done.
 - **Accuracy here is directional, not precise** by default — this demo
   uses estimated camera intrinsics (no checkerboard calibration) unless
   you attach a `camera.yaml` below. Ran `velocv calibrate` on this same
