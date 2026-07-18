@@ -26,6 +26,46 @@ def test_process_returns_video_and_metrics(tmp_path):
     assert "speed_mean_ms" in metrics
 
 
+def test_process_uses_calibrated_camera_when_provided(tmp_path):
+    cam = CameraModel(fx=900.0, fy=900.0, cx=480.0, cy=270.0,
+                      width=960, height=540)
+    fps, n = 120.0, 60
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([-0.8, 0.3, 3.0]),
+                                np.array([2.0, -3.5, 0.5]), times)
+    clip = tmp_path / "clip.mp4"
+    masks = render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    camera_yaml = tmp_path / "camera.yaml"
+    cam.to_yaml(camera_yaml)
+
+    video_path, metrics = process(str(clip), 10, 10, 60, 60, 0, 120.0,
+                                  "diameter", 0.22, tracker=FakeTracker(masks),
+                                  camera_yaml=str(camera_yaml))
+    assert metrics["tier"] == "calibrated"
+
+
+def test_process_rejects_camera_resolution_mismatch(tmp_path):
+    cam = CameraModel(fx=900.0, fy=900.0, cx=480.0, cy=270.0,
+                      width=960, height=540)
+    fps, n = 120.0, 60
+    times = np.arange(n) / fps
+    traj = ballistic_trajectory(np.array([-0.8, 0.3, 3.0]),
+                                np.array([2.0, -3.5, 0.5]), times)
+    clip = tmp_path / "clip.mp4"
+    masks = render_ball_clip(clip, cam, traj, 0.22, fps)
+
+    # camera.yaml calibrated at a different resolution than this clip.
+    mismatched = CameraModel(fx=1200.0, fy=1200.0, cx=640.0, cy=360.0,
+                             width=1280, height=720)
+    camera_yaml = tmp_path / "camera.yaml"
+    mismatched.to_yaml(camera_yaml)
+
+    with pytest.raises(ValueError, match="960x540.*1280x720|1280x720.*960x540"):
+        process(str(clip), 10, 10, 60, 60, 0, 120.0, "diameter", 0.22,
+                tracker=FakeTracker(masks), camera_yaml=str(camera_yaml))
+
+
 def test_process_rejects_long_clips(tmp_path):
     cam = CameraModel(fx=600.0, fy=600.0, cx=320.0, cy=240.0,
                       width=640, height=480)

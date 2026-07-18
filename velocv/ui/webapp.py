@@ -63,9 +63,14 @@ NOTES = """
   your video's resolution. Clips are capped at 90 frames (~3s at 30fps) to
   keep the worst case bounded. The annotated video below will autoplay once
   it's done.
-- **Accuracy here is directional, not precise** — this demo uses estimated
-  camera intrinsics (no checkerboard calibration). See the README for
-  calibrated real-footage validation numbers.
+- **Accuracy here is directional, not precise** by default — this demo
+  uses estimated camera intrinsics (no checkerboard calibration) unless
+  you attach a `camera.yaml` below. Ran `velocv calibrate` on this same
+  phone/zoom before? Upload that file for the calibrated-tier accuracy
+  documented in the README. It must be from the exact same lens/zoom
+  setting as this clip, or the numbers come out wrong, not just less
+  precise — a resolution mismatch is refused with an explanation rather
+  than silently producing bad results.
 """
 
 PROCESSING_MSG = ("### ⏳ Tracking the object and fitting the physics...\n"
@@ -174,7 +179,7 @@ def format_summary(metrics: dict) -> str:
 
 def process(video_file: str, x: int, y: int, w: int, h: int, frame: int,
             fps: float, dim: str, size_m: float | None, tracker=None,
-            on_frame=None):
+            on_frame=None, camera_yaml: str | None = None):
     cap = cv2.VideoCapture(video_file)
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -183,7 +188,16 @@ def process(video_file: str, x: int, y: int, w: int, h: int, frame: int,
     if n > MAX_FRAMES:
         raise ValueError(f"clip too long: {n} frames > {MAX_FRAMES} cap "
                          "on this demo server - trim and retry")
-    cam = CameraModel.estimated(fw, fh)
+    if camera_yaml:
+        cam = CameraModel.from_yaml(camera_yaml)
+        if (cam.width, cam.height) != (fw, fh):
+            raise ValueError(
+                f"camera.yaml was calibrated at {cam.width}x{cam.height} but "
+                f"this clip is {fw}x{fh} - record with the same zoom/lens "
+                "settings as the calibration video, or remove camera.yaml to "
+                "use estimated intrinsics for this clip")
+    else:
+        cam = CameraModel.estimated(fw, fh)
     outdir = Path(tempfile.mkdtemp(prefix="velocv_"))
     res = run_pipeline(video_file, (int(x), int(y), int(w), int(h)),
                        int(frame), float(fps), cam, dim,
@@ -229,6 +243,11 @@ def build_app():
                                   label="pose-stable dimension")
                 size = gr.Number(label="real size (meters, blank = category "
                                  "average unavailable here)", value=0.22)
+                camera_yaml = gr.File(label="camera.yaml (optional — from "
+                                     "`velocv calibrate`; must be the same "
+                                     "phone/zoom as this clip. Leave blank "
+                                     "for the estimated tier)",
+                                     file_types=[".yaml", ".yml"])
 
                 run = gr.Button("▶ Run", variant="primary")
                 status = gr.Markdown(visible=False)
@@ -297,7 +316,7 @@ def build_app():
                           outputs=[preview_out, status, category_out, dim, size])
 
         def run_click(video_file, annotation, frame_idx, fps_v, dim_v, size_v,
-                     progress=gr.Progress()):
+                     camera_yaml_v, progress=gr.Progress()):
             # Caught here (rather than left to raise) so the "processing..."
             # status always clears - a raised exception would stop this
             # chained event before the status-hiding step ran, leaving a
@@ -310,7 +329,8 @@ def build_app():
 
                 out_path, metrics = process(video_file, x, y, w, h, frame_idx,
                                             fps_v, dim_v, size_v,
-                                            on_frame=on_frame)
+                                            on_frame=on_frame,
+                                            camera_yaml=camera_yaml_v)
                 return out_path, format_summary(metrics), metrics, \
                     gr.update(visible=False)
             except Exception as e:
@@ -319,6 +339,6 @@ def build_app():
         run.click(fn=lambda: gr.update(value=PROCESSING_MSG, visible=True),
                  outputs=status, queue=False
         ).then(fn=run_click,
-               inputs=[video, annotator, frame, fps, dim, size],
+               inputs=[video, annotator, frame, fps, dim, size, camera_yaml],
                outputs=[out_video, out_summary, out_metrics, status])
     return demo
