@@ -20,6 +20,7 @@ models/
 # Only generated deliverables (patterns, camera.yaml, plots) live outside
 # this folder and stay trackable.
 calibration/raw/
+motion/raw/
 samples/*.jpg
 samples/*.jpeg
 samples/*.heic
